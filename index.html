@@ -3,216 +3,342 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AIHub 宝藏猎手 · GPT-6.3-Astra</title>
+    <title>AIHub Hunter · GPT-6.3-Astra</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
+  <body class="booting">
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-9m-6 0h6v6"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6q0 5-8 9-8-4-8-9V6zM8 12l3 3 5-6"/></symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 4h4v6H8zM12 14h4v6h-4z"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 7h13l-3-3m3 13H7l3 3"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5m0 2.5h.01"/></symbol>
+    </svg>
+
     <div id="app">
-      <!-- Top Bar -->
-      <header class="topbar">
+      <aside class="sidebar" id="sidebar">
         <div class="brand">
-          <div class="brand-logo">⚡</div>
+          <svg class="brand-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 2h20v20H2zM7 7v10h10V7z"/><path fill="currentColor" opacity=".4" d="M7 11h10v6H7z"/></svg>
           <div>
-            <h1>AIHub 宝藏猎手</h1>
-            <p class="subtitle">GPT-6.3-Astra 零浏览器双探针 · 智能推荐定位 · 自动切换</p>
-          </div>
-        </div>
-        <div class="status-pills">
-          <div class="pill" id="pill-main" title="当前主 Key 绑定分组">
-            <span class="dot" id="conn-dot"></span>
-            <span id="main-binding">连接中...</span>
-          </div>
-          <div class="pill mono" id="pill-cache" title="主 Key 最近 30 次请求加权缓存率与首字 P50">
-            缓存 <strong id="cache-val">--</strong> · P50 <strong id="ttft-val">--</strong>
-          </div>
-          <div class="pill mono" id="pill-balance" title="账户余额">
-            余额 <strong id="balance-val">--</strong>
-          </div>
-          <button class="icon-btn" id="btn-refresh-status" title="刷新状态与用量">↻</button>
-          <button class="icon-btn" id="btn-settings" title="认证与密钥设置">⚙</button>
-        </div>
-      </header>
-
-      <!-- Controls Panel -->
-      <section class="controls-card">
-        <div class="controls-row">
-          <div class="segmented" id="mode-group">
-            <button class="seg-btn active" data-mode="bargain">💎 宝藏捡漏</button>
-            <button class="seg-btn" data-mode="stable">🛡️ 客户稳健</button>
-            <button class="seg-btn" data-mode="clean">⚡ 零注入优先</button>
-          </div>
-
-          <div class="param-group">
-            <label class="param">
-              <span>最高倍率</span>
-              <input id="input-max-rate" type="number" step="0.01" min="0.04" max="2" value="0.145" />
-            </label>
-            <label class="param">
-              <span>探测前 N 个</span>
-              <select id="select-topn">
-                <option value="4">Top 4</option>
-                <option value="6" selected>Top 6</option>
-                <option value="8">Top 8</option>
-                <option value="10">Top 10</option>
-              </select>
-            </label>
-            <label class="check-param" title="勾选后也会复测历史上翻车过的分组">
-              <input id="chk-include-bad" type="checkbox" />
-              <span>含历史排雷</span>
-            </label>
+            <h1>AIHub Hunter</h1>
+            <p class="subtitle">GPT-6.3-Astra</p>
           </div>
         </div>
 
-        <div class="actions-row">
-          <div class="primary-actions">
-            <button class="btn btn-primary" id="btn-auto-hunt">⚡ 自动寻宝并切换最优</button>
-            <button class="btn btn-secondary" id="btn-scan-only">🔍 仅扫描分析定位</button>
-            <button class="btn btn-ghost" id="btn-preview-hall">📋 刷新大厅预览</button>
-            <button class="btn btn-danger hidden" id="btn-cancel">⏹ 停止</button>
-          </div>
-          <div class="quick-probe">
-            <input id="input-single-gid" type="number" placeholder="指定 GID (如 982)" />
-            <button class="btn btn-ghost" id="btn-probe-one">单测</button>
-          </div>
+        <div class="side-scroll">
+          <section>
+            <h2 class="group-title" id="mode-title">推荐模式</h2>
+            <div class="modes" id="mode-group" role="radiogroup" aria-labelledby="mode-title">
+              <button class="mode" data-mode="bargain" role="radio" aria-checked="true"><svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg><span><strong>成本优先</strong><small>价格权重最高，捡漏低倍率</small></span></button>
+              <button class="mode" data-mode="stable" role="radio" aria-checked="false"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><span><strong>稳定优先</strong><small>看重成功率与响应速度</small></span></button>
+              <button class="mode" data-mode="clean" role="radio" aria-checked="false"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span><strong>零注入优先</strong><small>先选零注入渠道，再比价格</small></span></button>
+            </div>
+          </section>
+
+          <section>
+            <h2 class="group-title">扫描参数<button class="link" id="reset-mode" title="恢复当前模式的默认参数">重置</button></h2>
+            <div class="form">
+              <label class="field-line">
+                <span>最高倍率</span>
+                <span class="affix"><input id="input-max-rate" type="number" required step="0.001" min="0.04" max="2" value="0.145" aria-label="最高倍率" /><em>×</em></span>
+              </label>
+              <div class="field-line">
+                <span id="topn-label">扫描数量</span>
+                <div class="seg" id="topn-group" role="radiogroup" aria-labelledby="topn-label">
+                  <button type="button" role="radio" data-n="4" aria-checked="false">4</button>
+                  <button type="button" role="radio" data-n="6" aria-checked="true">6</button>
+                  <button type="button" role="radio" data-n="8" aria-checked="false">8</button>
+                  <button type="button" role="radio" data-n="10" aria-checked="false">10</button>
+                </div>
+                <input id="select-topn" type="hidden" value="6" />
+              </div>
+              <label class="field-line stack" title="同时检查曾经未通过检测的渠道">
+                <span class="field-label">包含历史异常渠道<small>同时检查曾未通过的渠道</small></span>
+                <input id="chk-include-bad" class="toggle" type="checkbox" role="switch" />
+              </label>
+            </div>
+          </section>
         </div>
 
-        <!-- Progress Strip -->
-        <div class="progress-wrap hidden" id="progress-wrap">
-          <div class="progress-meta">
-            <span id="progress-text">准备中...</span>
-            <span class="mono" id="progress-count">0/0</span>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill" id="progress-fill"></div>
-          </div>
+        <div class="side-foot">
+          <button class="btn btn-primary btn-lg" id="btn-scan-only"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>开始扫描<kbd class="kbd-hint">⌘↵</kbd></button>
+          <button class="btn btn-outline btn-lg" id="btn-auto-hunt" title="扫描结束后自动绑定推荐渠道，开始前需要确认"><svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg>扫描并自动切换</button>
+          <button class="btn btn-danger btn-lg hidden" id="btn-cancel"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span>停止扫描</span></button>
+          <button class="settings-btn" id="btn-settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>连接设置<span class="dot" id="side-dot" aria-hidden="true"></span></button>
         </div>
-      </section>
+      </aside>
 
-      <!-- Hero Recommendation Banner -->
-      <section class="hero-card hidden" id="hero-card">
-        <div class="hero-left">
-          <div class="hero-badges">
-            <span class="badge badge-winner" id="hero-tag">--</span>
-            <span class="badge badge-bestfor" id="hero-bestfor">--</span>
-            <span class="badge badge-switched hidden" id="hero-switched">✅ 已自动切换为主 Key</span>
-          </div>
-          <h2 id="hero-title">--</h2>
-          <p class="hero-reason" id="hero-reason">--</p>
-          <div class="hero-metrics mono" id="hero-metrics"></div>
-        </div>
-        <div class="hero-right">
-          <div class="score-ring">
-            <span class="score-num mono" id="hero-score">--</span>
-            <span class="score-label">综合分</span>
-          </div>
-          <button class="btn btn-primary" id="btn-switch-winner">切换到此分组</button>
-        </div>
-      </section>
+      <main id="main">
+        <div class="page">
+          <header class="topbar">
+            <h1>渠道监测</h1>
+            <div class="status-pill" role="status"><span class="dot" id="conn-dot"></span><span id="connection">连接中</span></div>
+            <button class="icon-btn" id="btn-refresh-status" aria-label="刷新连接和候选渠道" title="刷新连接和候选渠道"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+          </header>
 
-      <!-- Tabs & Data Table -->
-      <section class="table-card">
-        <div class="table-header">
-          <div class="tabs">
-            <button class="tab-btn active" data-tab="results">
-              📊 双探针分析与推荐定位 <span class="count-chip" id="count-results">0</span>
-            </button>
-            <button class="tab-btn" data-tab="hall">
-              📋 大厅候选预览 <span class="count-chip" id="count-hall">0</span>
-            </button>
+          <section class="stats" aria-label="账户概览">
+            <article class="card stat">
+              <span class="stat-label">主 Key 分组<button class="btn btn-ghost btn-sm" id="probe-main" disabled title="用测试 Key 检测当前分组，不切换主 Key">检测当前</button></span>
+              <strong id="main-binding">—</strong>
+              <small id="main-meta"></small>
+            </article>
+            <article class="card stat">
+              <span class="stat-label">账户余额</span>
+              <strong id="balance-val">—</strong>
+            </article>
+            <article class="card stat" title="近 30 次请求的加权缓存命中率">
+              <span class="stat-label">缓存命中率</span>
+              <strong id="cache-val">—</strong>
+              <div class="meter" aria-hidden="true"><i id="cache-meter"></i></div>
+            </article>
+            <article class="card stat" title="近 30 次请求的首字延迟中位数">
+              <span class="stat-label">首字延迟 P50</span>
+              <strong id="ttft-val">—</strong>
+              <small id="ttft-sub"></small>
+            </article>
+          </section>
+
+          <div class="notice hidden" id="notice" role="status">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert" id="notice-icon"/></svg>
+            <span id="notice-text"></span>
+            <button id="notice-close" aria-label="关闭提示"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
           </div>
-          <div class="table-hint" id="table-hint">点击任意行可查看底层探针明细</div>
-        </div>
 
-        <!-- Results View -->
-        <div class="table-scroll" id="view-results">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>推荐定位与分析</th>
-                <th>渠道 (GID)</th>
-                <th>倍率</th>
-                <th>双探针结果</th>
-                <th>注入类型</th>
-                <th>实测均耗</th>
-                <th>缓存 / SR1h</th>
-                <th>评分</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody id="tbody-results">
-              <tr class="empty-row">
-                <td colspan="9">
-                  点击上方 <strong>⚡ 自动寻宝并切换最优</strong> 或 <strong>🔍 仅扫描分析定位</strong> 开始实时双探针分析
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+          <section class="card progress hidden" id="progress-wrap" role="status">
+            <span class="spinner" aria-hidden="true"></span>
+            <div class="progress-body">
+              <div class="progress-meta">
+                <span id="progress-text">准备中…</span>
+                <span class="mono" id="progress-count">0/0</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+            </div>
+          </section>
 
-        <!-- Hall Preview View -->
-        <div class="table-scroll hidden" id="view-hall">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>标记</th>
-                <th>渠道 (GID)</th>
-                <th>倍率</th>
-                <th>SR1h / PSR6</th>
-                <th>TTFT / TPS</th>
-                <th>缓存率</th>
-                <th>口碑(票数)</th>
-                <th>简介</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody id="tbody-hall">
-              <tr class="empty-row">
-                <td colspan="9">正在加载实时大厅候选...</td>
-              </tr>
-            </tbody>
-          </table>
+          <section class="card hero hidden" id="hero-card" aria-label="本轮推荐">
+            <div class="hero-main">
+              <div class="hero-badges">
+                <span class="badge badge-accent"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>本轮推荐</span>
+                <span class="badge" id="hero-position">--</span>
+                <span class="badge badge-ok hidden" id="hero-switched">当前分组</span>
+              </div>
+              <h2><span id="hero-name">--</span><span class="hero-rate mono" id="hero-rate"></span></h2>
+              <p class="hero-reason" id="hero-reason">--</p>
+              <div class="chips" id="hero-metrics"></div>
+            </div>
+            <div class="hero-side">
+              <div class="score-ring" id="score-ring" role="img" aria-label="综合分">
+                <span class="score-num" id="hero-score">--</span>
+                <span class="score-label">综合分</span>
+              </div>
+              <button class="btn btn-primary" id="btn-switch-winner">切换到此分组</button>
+            </div>
+          </section>
+
+          <section class="card table-card">
+            <div class="toolbar">
+              <div class="tabs" role="tablist" aria-label="渠道列表">
+                <button class="tab-btn" role="tab" data-tab="results" aria-selected="true">扫描结果 <span class="count-chip" id="count-results">0</span></button>
+                <button class="tab-btn" role="tab" data-tab="hall" aria-selected="false">候选渠道 <span class="count-chip" id="count-hall">0</span></button>
+              </div>
+              <div class="tools">
+                <div class="search" id="search-box">
+                  <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+                  <input id="search" type="search" title="搜索当前列表 (⌘F)" aria-keyshortcuts="Meta+f Control+f" placeholder="搜索渠道名称" aria-label="搜索渠道名称" autocomplete="off" spellcheck="false" />
+                  <kbd aria-hidden="true">⌘F</kbd>
+                  <button class="search-clear hidden" id="search-clear" aria-label="清除搜索"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+                </div>
+                <select id="sort" aria-label="结果排序">
+                  <option value="default">默认排序</option>
+                  <option value="rate">倍率最低</option>
+                  <option value="time">耗时最短</option>
+                  <option value="score">评分最高</option>
+                </select>
+                <button class="btn btn-outline btn-sm hidden" id="compare-open" title="并排对比两个分组"><svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg><span>渠道对比</span></button>
+                <button class="btn btn-outline btn-sm hidden" id="btn-preview-hall"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>刷新</span></button>
+              </div>
+            </div>
+            <div id="table-hint" class="table-hint hidden"><span id="summary"></span></div>
+
+            <div class="empty hidden" id="empty">
+              <svg class="signal" viewBox="0 0 152 92" aria-hidden="true">
+                <defs><pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1" fill="currentColor"/></pattern></defs>
+                <rect width="152" height="92" fill="url(#dots)" opacity=".18"/>
+                <g fill="var(--surface)" stroke="var(--border-strong)">
+                  <rect x="31" y="23" width="90" height="52" rx="8" transform="rotate(-9 76 49)"/>
+                  <rect x="31" y="19" width="90" height="52" rx="8"/>
+                </g>
+                <path d="M43 46h18l7-11 9 23 9-19 6 7h17" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+              </svg>
+              <ol class="steps hidden" id="empty-steps" aria-label="开始前的准备">
+                <li data-step="1"><span class="step-dot">1</span>登录 AIHub</li>
+                <li data-step="2"><span class="step-dot">2</span>选择 Key</li>
+                <li data-step="3"><span class="step-dot">3</span>开始扫描</li>
+              </ol>
+              <h2 id="empty-title"></h2>
+              <p id="empty-description"></p>
+              <div class="empty-actions">
+                <button class="btn btn-primary" id="empty-action"></button>
+                <button class="btn btn-ghost hidden" id="empty-secondary"></button>
+              </div>
+            </div>
+
+            <div class="table-wrap hidden" id="view-results">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>渠道</th><th>定位</th><th>倍率</th>
+                    <th class="c-time">平均耗时</th><th>评分</th><th><span class="sr-only">操作</span></th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-results"></tbody>
+              </table>
+            </div>
+
+            <div class="table-wrap hidden" id="view-hall">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>渠道</th><th>倍率</th><th>成功率 / PSR6</th>
+                    <th class="c-time">首字 / TPS</th><th class="c-cache">缓存率</th><th><span class="sr-only">操作</span></th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-hall"></tbody>
+              </table>
+            </div>
+          </section>
         </div>
-      </section>
+      </main>
     </div>
 
-    <!-- Settings Modal -->
-    <div class="modal-backdrop hidden" id="modal-settings">
-      <div class="modal">
-        <div class="modal-header">
-          <h3>认证与密钥设置</h3>
-          <button class="icon-btn" id="btn-close-settings">✕</button>
-        </div>
+    <dialog id="compare" class="modal" aria-labelledby="compare-title">
+      <div class="modal-header">
+        <h3 id="compare-title">渠道对比</h3>
+        <button class="icon-btn" aria-label="关闭对比" id="compare-close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col"><button id="swap-pair" class="btn btn-outline btn-sm" title="交换左右渠道"><svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg>交换</button></th>
+              <th scope="col"><select aria-label="基准渠道" id="baseline"></select></th>
+              <th scope="col"><select aria-label="对比渠道" id="target"></select></th>
+            </tr>
+          </thead>
+          <tbody id="comparison"></tbody>
+        </table>
+        <p id="comparison-note" role="status"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" id="compare-probe">检测当前分组</button>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" id="compare-switch">切换到右侧渠道</button>
+      </div>
+    </dialog>
+
+    <dialog id="confirm" class="modal" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <div class="modal-header"><h3 id="confirm-title"></h3></div>
         <div class="modal-body">
-          <p class="modal-desc">
-            凭证与 <code>aihub-ctl</code> 共享 <code>~/.config/aihub/auth.json</code>（600 权限），支持自动续签，全程无需浏览器。
-          </p>
-          <div class="info-line mono" id="settings-jwt-info">JWT 有效期：--</div>
-          <label class="field">
-            <span>更新 refresh_token（留空保持不变）</span>
-            <input id="set-refresh-token" type="password" placeholder="粘贴新的 refresh_token..." />
-          </label>
-          <div class="field-row">
-            <label class="field">
-              <span>主 Key ID（日常切换目标）</span>
-              <input id="set-main-key-id" type="number" value="97787" />
-            </label>
-            <label class="field">
-              <span>测试 Key ID（仅用于探针）</span>
-              <input id="set-test-key-id" type="number" value="261522" />
-            </label>
+          <div class="swap">
+            <div class="swap-side"><span class="swap-label">当前分组</span><strong id="confirm-from"></strong><small id="confirm-from-meta"></small></div>
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+            <div class="swap-side to"><span class="swap-label" id="confirm-to-label">目标分组</span><strong id="confirm-to"></strong><small id="confirm-to-meta"></small></div>
           </div>
+          <p class="callout" id="confirm-warning"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span></span></p>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-ghost" id="btn-force-refresh">立即刷新 JWT</button>
-          <div class="spacer"></div>
-          <button class="btn btn-ghost" id="btn-cancel-settings">取消</button>
-          <button class="btn btn-primary" id="btn-save-settings">保存</button>
+          <button class="btn btn-outline" value="cancel" autofocus>取消</button>
+          <button class="btn btn-primary" value="ok" id="confirm-ok">确认切换</button>
         </div>
-      </div>
-    </div>
+      </form>
+    </dialog>
 
-    <!-- Toast Container -->
-    <div class="toast-container" id="toast-container"></div>
+    <dialog id="keys" class="modal" aria-labelledby="keys-title">
+      <div class="modal-header">
+        <h3 id="keys-title">选择要使用的 Key</h3>
+        <button class="icon-btn" aria-label="关闭" id="keys-close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <p class="callout" id="keys-hint"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>正在读取你的 Key…</span></p>
+        <div class="field">
+          <label class="field-title" for="key-main">日常使用的 Key</label>
+          <select class="select" id="key-main"></select>
+          <small class="field-help">你平时在 Claude Code、Cursor 等工具里填的那个 Key。扫描结束后，会把它切换到推荐的渠道。</small>
+        </div>
+        <div class="field">
+          <label class="field-title" for="key-test">专用测试 Key</label>
+          <select class="select" id="key-test"></select>
+          <small class="field-help">检测每个渠道时，会反复切换这个 Key 的分组，所以请选一个平时不用的 Key，不能和上面的相同。</small>
+          <p class="callout warn hidden" id="keys-test-warn"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>这个 Key 有使用记录，可能正在被你的工具使用。扫描时它的分组会被反复切换，可能影响你正在做的事。</span></p>
+        </div>
+        <div class="empty-actions hidden" id="keys-more">
+          <button class="btn btn-outline" id="keys-open-site">打开 AIHub 网站</button>
+        </div>
+        <p class="form-error" role="alert" id="keys-error"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="keys-reload">重新读取</button>
+        <div class="spacer"></div>
+        <button class="btn btn-ghost" id="keys-cancel">稍后再说</button>
+        <button class="btn btn-primary" id="keys-save" disabled>完成</button>
+      </div>
+    </dialog>
+
+    <dialog class="modal" id="modal-settings" aria-labelledby="settings-title">
+      <div class="modal-header">
+        <h3 id="settings-title">连接设置</h3>
+        <button class="icon-btn" aria-label="关闭" id="btn-close-settings"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>AIHub 账号</strong>
+            <span class="setting-sub"><span class="dot" id="settings-dot"></span><span id="settings-jwt-info">--</span></span>
+          </div>
+          <button class="btn btn-outline" id="btn-relogin">重新登录</button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>使用的 Key</strong>
+            <span class="setting-sub" id="settings-keys-info">--</span>
+          </div>
+          <button class="btn btn-outline" id="btn-change-keys">更换</button>
+        </div>
+        <details class="advanced" id="advanced">
+          <summary>高级：手动填写登录令牌</summary>
+          <p class="modal-desc">只有无法通过「重新登录」完成登录时才需要。令牌会先经过服务器验证，验证不通过不会覆盖现有登录。凭证保存在 <code>~/.config/aihub/auth.json</code>（仅本人可读）。</p>
+          <label class="field">
+            <span>refresh_token</span>
+            <input id="set-refresh-token" type="password" placeholder="粘贴 refresh_token…" autocomplete="off" />
+          </label>
+          <div class="row-actions-wide">
+            <button class="btn btn-ghost" id="btn-force-refresh">立即刷新登录状态</button>
+            <button class="btn btn-outline" id="btn-save-settings">验证并保存</button>
+          </div>
+        </details>
+        <p class="form-error" role="alert" id="settings-error"></p>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button class="btn btn-outline" id="btn-cancel-settings">关闭</button>
+      </div>
+    </dialog>
+
+    <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

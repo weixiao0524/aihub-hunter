@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -22,6 +22,9 @@ const (
 	DefaultBaseURL  = "https://aihub.top"
 	DefaultRelayURL = "https://aihub.dog"
 )
+
+// dialTimeout bounds connecting to one address; failing over to the other one takes over after it.
+const dialTimeout = 5 * time.Second
 
 var KnownGood = map[int]bool{
 	982: true, 506: true, 207: true, 501: true, 201: true,
@@ -40,6 +43,13 @@ var KnownBad = map[int]bool{
 	379: true, 681: true, 768: true, 1024: true, 685: true,
 }
 
+// ErrNeedLogin marks every failure that only signing in again can fix: no stored login,
+// or a login the server rejected. The UI offers "sign in" for it.
+var ErrNeedLogin = errors.New("还没有登录，或登录已过期")
+
+// ErrNeedKeys marks a missing key choice: signed in, but the main or test key is not set.
+var ErrNeedKeys = errors.New("还没有选择要使用的 Key")
+
 type Client struct {
 	configDir  string
 	authPath   string
@@ -47,12 +57,17 @@ type Client struct {
 	httpClient *http.Client
 	mu         sync.Mutex
 	wavB64     string
+
+	baseMu        sync.Mutex
+	preferredBase string // the website address that answered last; tried first next time
 }
 
 func NewClient(wavB64 string) *Client {
 	home, _ := os.UserHomeDir()
 	cfgDir := filepath.Join(home, ".config", "aihub")
 	tr := &http.Transport{
+		// Some networks black-hole one of the two addresses; give up on it quickly and fail over.
+		DialContext:         (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:   true,
 		MaxIdleConns:        20,
 		IdleConnTimeout:     30 * time.Second,
@@ -80,7 +95,7 @@ func MaskKey(k string) string {
 func (c *Client) LoadAuth() (AuthConfig, error) {
 	b, err := os.ReadFile(c.authPath)
 	if err != nil {
-		return AuthConfig{}, fmt.Errorf("未找到凭证文件 %s，请在右上角设置中填入 refresh_token", c.authPath)
+		return AuthConfig{}, ErrNeedLogin
 	}
 	var cfg AuthConfig
 	if err := json.Unmarshal(b, &cfg); err != nil {
@@ -91,12 +106,6 @@ func (c *Client) LoadAuth() (AuthConfig, error) {
 	}
 	if cfg.RelayURL == "" {
 		cfg.RelayURL = DefaultRelayURL
-	}
-	if cfg.MainKeyID == 0 {
-		cfg.MainKeyID = 97787
-	}
-	if cfg.TestKeyID == 0 {
-		cfg.TestKeyID = 261522
 	}
 	return cfg, nil
 }
@@ -143,10 +152,11 @@ func (c *Client) withFileLock(fn func() error) error {
 		return err
 	}
 	defer lf.Close()
-	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX); err != nil {
+	unlock, err := lockFile(lf)
+	if err != nil {
 		return err
 	}
-	defer syscall.Flock(int(lf.Fd()), syscall.LOCK_UN)
+	defer unlock()
 	return fn()
 }
 
@@ -154,12 +164,7 @@ func (c *Client) UpdateSettings(p SettingsPayload) error {
 	return c.withFileLock(func() error {
 		cfg, err := c.LoadAuth()
 		if err != nil {
-			cfg = AuthConfig{
-				BaseURL:   DefaultBaseURL,
-				RelayURL:  DefaultRelayURL,
-				MainKeyID: 97787,
-				TestKeyID: 261522,
-			}
+			cfg = AuthConfig{BaseURL: DefaultBaseURL, RelayURL: DefaultRelayURL}
 		}
 		if rt := strings.TrimSpace(p.RefreshToken); rt != "" {
 			cfg.RefreshToken = rt
@@ -210,7 +215,7 @@ func (c *Client) doRawJSON(ctx context.Context, method, fullURL, token string, b
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			lastErr = err
-			if i+1 < attempts {
+			if i+1 < attempts && !isDialError(err) {
 				time.Sleep(time.Duration(400*(i+1)) * time.Millisecond)
 				continue
 			}
@@ -244,49 +249,148 @@ func (c *Client) RefreshLocked(ctx context.Context, force bool) (AuthConfig, err
 			return nil
 		}
 		if cfg.RefreshToken == "" {
-			return errors.New("缺少 refresh_token，请在设置中填写后重试")
+			return ErrNeedLogin
 		}
-		bases := uniqueBases(cfg.BaseURL, cfg.RelayURL)
-		var lastErr error
-		for _, base := range bases {
-			st, raw, err := c.doRawJSON(ctx, http.MethodPost, base+"/api/v1/auth/refresh", "", map[string]string{
-				"refresh_token": cfg.RefreshToken,
-			})
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			var parsed struct {
-				Code    int    `json:"code"`
-				Message string `json:"message"`
-				Data    *struct {
-					AccessToken  string `json:"access_token"`
-					RefreshToken string `json:"refresh_token"`
-					ExpiresIn    int64  `json:"expires_in"`
-				} `json:"data"`
-			}
-			_ = json.Unmarshal(raw, &parsed)
-			if st != 200 || parsed.Code != 0 || parsed.Data == nil || parsed.Data.AccessToken == "" {
-				return fmt.Errorf("刷新令牌失败 (HTTP %d): %s（请在设置中更新 refresh_token）", st, parsed.Message)
-			}
-			cfg.AccessToken = parsed.Data.AccessToken
-			if parsed.Data.RefreshToken != "" {
-				cfg.RefreshToken = parsed.Data.RefreshToken
-			}
-			expSec := parsed.Data.ExpiresIn
-			if expSec <= 0 {
-				expSec = 3600
-			}
-			cfg.ExpiresAtMs = time.Now().UnixMilli() + expSec*1000
-			if err := c.saveAuthAtomic(cfg); err != nil {
-				return err
-			}
-			result = cfg
-			return nil
+		if err := c.exchangeRefresh(ctx, &cfg); err != nil {
+			return err
 		}
-		return fmt.Errorf("刷新令牌网络错误: %w", lastErr)
+		if err := c.saveAuthAtomic(cfg); err != nil {
+			return err
+		}
+		result = cfg
+		return nil
 	})
 	return result, err
+}
+
+// exchangeRefresh trades cfg.RefreshToken for a fresh token pair and writes it into cfg.
+// It never saves: callers decide whether the result is worth keeping.
+func (c *Client) exchangeRefresh(ctx context.Context, cfg *AuthConfig) error {
+	var lastErr error
+	bases := uniqueBases(cfg.BaseURL, cfg.RelayURL)
+	var failed []string // addresses that did not answer, with why
+	for _, base := range c.orderBases(bases) {
+		st, raw, err := c.doRawJSON(ctx, http.MethodPost, base+"/api/v1/auth/refresh", "", map[string]string{
+			"refresh_token": cfg.RefreshToken,
+		})
+		if err != nil {
+			lastErr = err
+			failed = append(failed, base)
+			continue
+		}
+		c.rememberBase(base)
+		var parsed struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+			Data    *struct {
+				AccessToken  string `json:"access_token"`
+				RefreshToken string `json:"refresh_token"`
+				ExpiresIn    int64  `json:"expires_in"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(raw, &parsed)
+		if st != 200 || parsed.Code != 0 || parsed.Data == nil || parsed.Data.AccessToken == "" {
+			return refreshRejected(st, parsed.Message)
+		}
+		cfg.AccessToken = parsed.Data.AccessToken
+		if parsed.Data.RefreshToken != "" {
+			cfg.RefreshToken = parsed.Data.RefreshToken
+		}
+		expSec := parsed.Data.ExpiresIn
+		if expSec <= 0 {
+			expSec = 3600
+		}
+		cfg.ExpiresAtMs = time.Now().UnixMilli() + expSec*1000
+		return nil
+	}
+	if len(bases) > 1 && len(failed) == len(bases) {
+		// The mirror answers ordinary requests but does not serve the sign-in endpoints, so when the
+		// main address is unreachable from this network, refreshing the login cannot work at all.
+		return fmt.Errorf("连不上 %s（当前网络可能屏蔽了它）。刷新登录只能访问它，备用地址不支持这一步，请开启代理或 VPN 后重试。详细：%w", bases[0], lastErr)
+	}
+	return fmt.Errorf("连接 AIHub 失败，请检查网络后重试: %w", lastErr)
+}
+
+// refreshRejected turns the server's refusal into an error. A 4xx answer means the stored
+// login is no good (sign in again); anything else (5xx, rate limit, timeout) is transient.
+func refreshRejected(status int, message string) error {
+	if status >= 400 && status < 500 && status != 408 && status != 429 {
+		return fmt.Errorf("%w（服务器返回 HTTP %d：%s）", ErrNeedLogin, status, message)
+	}
+	return fmt.Errorf("AIHub 暂时无法刷新登录 (HTTP %d): %s", status, message)
+}
+
+// AdoptRefreshToken checks a refresh token the user (or the login window) produced and, only
+// if the server accepts it, makes it the stored login. A rejected token leaves the working
+// login untouched, so a bad paste can never lock the user out.
+func (c *Client) AdoptRefreshToken(ctx context.Context, token string) error {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return errors.New("没有拿到登录令牌")
+	}
+	return c.withFileLock(func() error {
+		cfg, err := c.LoadAuth()
+		if err != nil {
+			cfg = AuthConfig{BaseURL: DefaultBaseURL, RelayURL: DefaultRelayURL}
+		}
+		candidate := cfg
+		candidate.RefreshToken = token
+		candidate.AccessToken = ""
+		candidate.ExpiresAtMs = 0
+		if err := c.exchangeRefresh(ctx, &candidate); err != nil {
+			return err
+		}
+		return c.saveAuthAtomic(candidate)
+	})
+}
+
+// SiteURL is the website address users sign in at.
+func (c *Client) SiteURL() string {
+	cfg, err := c.LoadAuth()
+	if err != nil || cfg.BaseURL == "" {
+		return DefaultBaseURL
+	}
+	return strings.TrimRight(cfg.BaseURL, "/")
+}
+
+// SiteOrigins lists the website origins whose pages may hold the sign-in.
+func (c *Client) SiteOrigins() []string {
+	cfg, err := c.LoadAuth()
+	if err != nil {
+		cfg = AuthConfig{BaseURL: DefaultBaseURL, RelayURL: DefaultRelayURL}
+	}
+	return uniqueBases(cfg.BaseURL, cfg.RelayURL)
+}
+
+// orderBases puts the address that answered last first, so one that is unreachable from this
+// network costs a wait once, not on every request.
+func (c *Client) orderBases(bases []string) []string {
+	c.baseMu.Lock()
+	p := c.preferredBase
+	c.baseMu.Unlock()
+	if p == "" || len(bases) < 2 || bases[0] == p {
+		return bases
+	}
+	for i, b := range bases {
+		if b == p {
+			out := append([]string{b}, bases[:i]...)
+			return append(out, bases[i+1:]...)
+		}
+	}
+	return bases
+}
+
+func (c *Client) rememberBase(base string) {
+	c.baseMu.Lock()
+	c.preferredBase = base
+	c.baseMu.Unlock()
+}
+
+// isDialError reports a failure to even connect (refused, unreachable, timed out): trying the
+// same address again a moment later does not help, the other address might.
+func isDialError(err error) bool {
+	var oe *net.OpError
+	return errors.As(err, &oe) && oe.Op == "dial"
 }
 
 func uniqueBases(a, b string) []string {
@@ -306,7 +410,7 @@ func (c *Client) apiCall(ctx context.Context, method, path string, body any) (in
 	if err != nil {
 		return 0, nil, err
 	}
-	bases := uniqueBases(cfg.BaseURL, cfg.RelayURL)
+	bases := c.orderBases(uniqueBases(cfg.BaseURL, cfg.RelayURL))
 	callOnce := func(tok string) (int, []byte, error) {
 		var lastErr error
 		for _, base := range bases {
@@ -315,6 +419,7 @@ func (c *Client) apiCall(ctx context.Context, method, path string, body any) (in
 				lastErr = err
 				continue
 			}
+			c.rememberBase(base)
 			return st, raw, nil
 		}
 		return 0, nil, lastErr
@@ -373,6 +478,9 @@ func (c *Client) GetTestKeySecret(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
+	if cfg.TestKeyID <= 0 {
+		return "", 0, fmt.Errorf("%w：扫描需要一个专用测试 Key，请先在「连接设置」里选择", ErrNeedKeys)
+	}
 	keys, err := c.fetchRawKeys(ctx)
 	if err != nil {
 		return "", 0, err
@@ -382,7 +490,7 @@ func (c *Client) GetTestKeySecret(ctx context.Context) (string, int, error) {
 			return k.Key, k.ID, nil
 		}
 	}
-	return "", cfg.TestKeyID, fmt.Errorf("未找到测试 Key (id=%d)", cfg.TestKeyID)
+	return "", cfg.TestKeyID, fmt.Errorf("%w：之前选择的测试 Key 已不存在，请重新选择", ErrNeedKeys)
 }
 
 func (c *Client) ListKeys(ctx context.Context) ([]KeyInfo, error) {
@@ -433,6 +541,9 @@ func (c *Client) SwitchKeyGroup(ctx context.Context, keyID, groupID int) (*KeyIn
 	if keyID <= 0 {
 		keyID = cfg.MainKeyID
 	}
+	if keyID <= 0 {
+		return nil, fmt.Errorf("%w：请先在「连接设置」里选择日常使用的 Key", ErrNeedKeys)
+	}
 	st, raw, err := c.apiCall(ctx, http.MethodPut, fmt.Sprintf("/api/v1/keys/%d", keyID), map[string]int{
 		"group_id": groupID,
 	})
@@ -456,6 +567,9 @@ func (c *Client) GetUsage(ctx context.Context, keyID, limit int) (UsageSummary, 
 	cfg, _ := c.LoadAuth()
 	if keyID <= 0 {
 		keyID = cfg.MainKeyID
+	}
+	if keyID <= 0 {
+		return UsageSummary{}, ErrNeedKeys
 	}
 	if limit <= 0 {
 		limit = 30
@@ -516,7 +630,11 @@ func (c *Client) GetUsage(ctx context.Context, keyID, limit int) (UsageSummary, 
 func (c *Client) GetDashboardStatus(ctx context.Context) DashboardStatus {
 	cfg, err := c.RefreshLocked(ctx, false)
 	if err != nil {
-		return DashboardStatus{Connected: false, Error: err.Error(), MainKeyID: 97787, TestKeyID: 261522}
+		stored, _ := c.LoadAuth()
+		return DashboardStatus{
+			Connected: false, Error: err.Error(), NeedLogin: errors.Is(err, ErrNeedLogin),
+			MainKeyID: stored.MainKeyID, TestKeyID: stored.TestKeyID,
+		}
 	}
 	st, raw, err := c.apiCall(ctx, http.MethodGet, "/api/v1/auth/me", nil)
 	if err != nil {
@@ -547,17 +665,21 @@ func (c *Client) GetDashboardStatus(ctx context.Context) DashboardStatus {
 	if keys, err := c.ListKeys(ctx); err == nil {
 		for i := range keys {
 			k := keys[i]
-			if k.ID == cfg.MainKeyID {
+			if cfg.MainKeyID > 0 && k.ID == cfg.MainKeyID {
 				cp := k
 				status.MainKey = &cp
-			} else if k.ID == cfg.TestKeyID {
+			} else if cfg.TestKeyID > 0 && k.ID == cfg.TestKeyID {
 				cp := k
 				status.TestKey = &cp
 			}
 		}
+		// Only judged when the key list was actually read: a failed read says nothing.
+		status.NeedKeys = status.MainKey == nil || status.TestKey == nil
 	}
-	if u, err := c.GetUsage(ctx, cfg.MainKeyID, 30); err == nil {
-		status.Usage = u
+	if status.MainKey != nil {
+		if u, err := c.GetUsage(ctx, cfg.MainKeyID, 30); err == nil {
+			status.Usage = u
+		}
 	}
 	return status
 }

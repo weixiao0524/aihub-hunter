@@ -14,29 +14,29 @@ func AssignRecommendation(r *ProbeResult, mode string) {
 		r.Score = 0
 		switch r.Verdict {
 		case "FAIL-FAKE-6.2":
-			r.PositionTag = "❌ 假 6.3（6.2 冒充）"
-			r.PositionReason = "原生音频报不支持，实锤用 6.2 冒充 6.3-Astra"
-			r.BestFor = "直接避坑"
+			r.PositionTag = "音频不支持"
+			r.PositionReason = "渠道返回不支持原生音频，无法确认模型版本"
+			r.BestFor = "暂不建议使用"
 		case "FAIL-AUDIO-BLOCKED":
-			r.PositionTag = "❌ 屏蔽音频能力"
-			r.PositionReason = "中转网关拦截原生音频输入，无法核验真伪且能力残缺"
-			r.BestFor = "直接避坑"
+			r.PositionTag = "音频受限"
+			r.PositionReason = "原生音频输入受限，无法完成验证"
+			r.BestFor = "暂不建议使用"
 		case "FAIL-REWRITE-EFFORT":
-			r.PositionTag = "❌ 偷改思考强度"
-			r.PositionReason = fmt.Sprintf("上游将 disabled/bogus 改写（bogus=%s），无法防降智", r.BogusEffort)
-			r.BestFor = "直接避坑"
+			r.PositionTag = "参数异常"
+			r.PositionReason = fmt.Sprintf("思考强度参数的响应与预期不符（bogus=%s）", r.BogusEffort)
+			r.BestFor = "暂不建议使用"
 		case "FAIL-DEGRADED":
-			r.PositionTag = "❌ 风控降智池"
-			r.PositionReason = "disabled 探针触发 5.6-luna 降智报错"
-			r.BestFor = "直接避坑"
+			r.PositionTag = "模型响应异常"
+			r.PositionReason = "disabled 检测返回与 5.6-luna 相关的错误"
+			r.BestFor = "暂不建议使用"
 		case "FAIL-NO-6.3":
-			r.PositionTag = "❌ 不支持 6.3 (404)"
-			r.PositionReason = "该分组未上架 gpt-6.3-astra 模型"
-			r.BestFor = "直接避坑"
+			r.PositionTag = "模型不可用"
+			r.PositionReason = "请求 gpt-6.3-astra 时返回 HTTP 404"
+			r.BestFor = "暂不建议使用"
 		default:
-			r.PositionTag = "❌ 不稳定/超时淘汰"
+			r.PositionTag = "通过率不足"
 			r.PositionReason = fmt.Sprintf("通过率不足（音频 %d/%d，disabled %d/%d）", r.AudioOK, r.AudioTotal, r.DisabledOK, r.DisabledTotal)
-			r.BestFor = "暂不建议"
+			r.BestFor = "暂不建议使用"
 		}
 		return
 	}
@@ -83,56 +83,56 @@ func AssignRecommendation(r *ProbeResult, mode string) {
 	switch {
 	case r.ZeroInjection && r.Rate <= 0.11 && r.AvgMs > 0 && r.AvgMs <= 6000:
 		r.PositionTier = "ultra-bargain"
-		r.PositionTag = "🏆 零注入捡漏神盘"
-		r.PositionReason = fmt.Sprintf("仅 %.3gx + 零注入(in=%d/%d) + 实测 %.2fs，价格与纯净度双天花板", r.Rate, r.InTokText, r.InTokAudio, latSec)
-		r.BestFor = "日常主力 / 全场景通吃"
+		r.PositionTag = "低成本零注入"
+		r.PositionReason = fmt.Sprintf("倍率 %.3g×，输入 %d/%d tokens，平均耗时 %.2f 秒", r.Rate, r.InTokText, r.InTokAudio, latSec)
+		r.BestFor = "日常使用"
 
 	case r.ZeroInjection && r.AvgMs > 0 && r.AvgMs <= 5000 && (isFastDetail || r.Rate <= 0.16):
 		r.PositionTier = "clean-fast"
-		r.PositionTag = "🚀 零注入极速 Fast"
-		r.PositionReason = fmt.Sprintf("零注入(in=%d/%d) + 实测仅 %.2fs，吐字快且短对话不浪费 Token", r.InTokText, r.InTokAudio, latSec)
-		r.BestFor = "高频短交互 / 追求秒回"
+		r.PositionTag = "低延迟零注入"
+		r.PositionReason = fmt.Sprintf("输入 %d/%d tokens，平均耗时 %.2f 秒", r.InTokText, r.InTokAudio, latSec)
+		r.BestFor = "高频短对话"
 
 	case r.ZeroInjection && r.SR1h >= 0.98 && (!r.HasPSR6 || r.PSR6 >= 0.98) && (r.Votes >= 5 || r.Rate >= 0.18) && r.AvgMs <= 7500:
 		r.PositionTier = "client-stable"
-		r.PositionTag = "🛡️ 客户长期稳健盘"
-		r.PositionReason = fmt.Sprintf("零注入满血 + 成功率 %.0f%% + %.2fs 低延迟，适合交付客户长期不断线", r.SR1h*100, latSec)
-		r.BestFor = "客户交付 / 生产主力"
+		r.PositionTag = "高成功率"
+		r.PositionReason = fmt.Sprintf("近一小时成功率 %.0f%%，平均耗时 %.2f 秒", r.SR1h*100, latSec)
+		r.BestFor = "优先考虑稳定性的场景"
 
 	case r.Rate <= 0.085 && r.AvgMs > 0 && r.AvgMs <= 9000:
 		r.PositionTier = "ultra-bargain"
 		if r.ZeroInjection {
-			r.PositionTag = "🥇 极致超低价首选"
-			r.PositionReason = fmt.Sprintf("超低倍率 %.3gx + 零注入 + %.2fs，性价比拉满", r.Rate, latSec)
-			r.BestFor = "个人日常极致省钱"
+			r.PositionTag = "低倍率零注入"
+			r.PositionReason = fmt.Sprintf("倍率 %.3g×，零注入，平均耗时 %.2f 秒", r.Rate, latSec)
+			r.BestFor = "预算敏感的日常使用"
 		} else {
-			r.PositionTag = "🥇 极限低价长对话王"
-			r.PositionReason = fmt.Sprintf("仅 %.3gx（音频 %d/%d·disabled %d/%d），带 ~%d 默认 Codex 提示词，高缓存下极省", r.Rate, r.AudioOK, r.AudioTotal, r.DisabledOK, r.DisabledTotal, r.InTokText)
-			r.BestFor = "Codex 长上下文写代码"
+			r.PositionTag = "低倍率长对话"
+			r.PositionReason = fmt.Sprintf("倍率 %.3g×，音频 %d/%d，disabled %d/%d，文本输入 %d tokens", r.Rate, r.AudioOK, r.AudioTotal, r.DisabledOK, r.DisabledTotal, r.InTokText)
+			r.BestFor = "长上下文编程"
 		}
 
 	case r.Rate <= 0.125 && r.AvgMs > 0 && r.AvgMs <= 6200:
 		r.PositionTier = "fast-bargain"
-		r.PositionTag = "⚡ 低价高缓快盘"
+		r.PositionTag = "低倍率低延迟"
 		if r.ZeroInjection {
-			r.PositionReason = fmt.Sprintf("%.3gx + 零注入 + %.2fs 快响应，缓存 %s", r.Rate, latSec, r.CacheStr)
-			r.BestFor = "个人主力兼顾速度"
+			r.PositionReason = fmt.Sprintf("倍率 %.3g×，平均耗时 %.2f 秒，缓存 %s", r.Rate, latSec, r.CacheStr)
+			r.BestFor = "日常交互"
 		} else {
-			r.PositionReason = fmt.Sprintf("%.3gx + %.2fs 快响应 + 缓存 %s（OAuth 提示词池 in=%d）", r.Rate, latSec, r.CacheStr, r.InTokText)
-			r.BestFor = "Codex 长对话提速省钱"
+			r.PositionReason = fmt.Sprintf("倍率 %.3g×，平均耗时 %.2f 秒，缓存 %s，文本输入 %d tokens", r.Rate, latSec, r.CacheStr, r.InTokText)
+			r.BestFor = "长对话"
 		}
 
 	case r.ZeroInjection:
 		r.PositionTier = "clean-balanced"
-		r.PositionTag = "💎 零注入综合均衡"
-		r.PositionReason = fmt.Sprintf("零注入真 6.3(in=%d/%d) + 实测 %.2fs，长短对话均无额外 Token 损耗", r.InTokText, r.InTokAudio, latSec)
-		r.BestFor = "通用主力 / 备用容灾"
+		r.PositionTag = "均衡零注入"
+		r.PositionReason = fmt.Sprintf("输入 %d/%d tokens，平均耗时 %.2f 秒", r.InTokText, r.InTokAudio, latSec)
+		r.BestFor = "通用对话"
 
 	default:
 		r.PositionTier = "oauth-long"
-		r.PositionTag = "📦 OAuth 长对话省钱池"
-		r.PositionReason = fmt.Sprintf("满血真 6.3（%.3gx，%.2fs），带 ~%d 默认系统提示词，高缓存复用划算", r.Rate, latSec, r.InTokText)
-		r.BestFor = "Codex 长会话复用（短单轮不推荐）"
+		r.PositionTag = "OAuth长对话"
+		r.PositionReason = fmt.Sprintf("倍率 %.3g×，平均耗时 %.2f 秒，文本输入 %d tokens", r.Rate, latSec, r.InTokText)
+		r.BestFor = "可复用缓存的长对话"
 	}
 }
 

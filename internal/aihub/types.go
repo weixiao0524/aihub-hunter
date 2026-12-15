@@ -48,6 +48,49 @@ type DashboardStatus struct {
 	TestKeyID       int          `json:"testKeyId"`
 	Usage           UsageSummary `json:"usage"`
 	HallProbeBlank  bool         `json:"hallProbeBlank"`
+	// NeedLogin is true when there is no usable sign-in (never signed in, or the
+	// stored login was rejected) so the UI should offer "sign in".
+	NeedLogin bool `json:"needLogin"`
+	// NeedKeys is true when signed in but the main/test key has not been chosen
+	// (or no longer exists), so the UI should offer "choose keys".
+	NeedKeys bool `json:"needKeys"`
+}
+
+// LoginResult is the outcome of the sign-in window. SignedIn is true only when a new login was
+// taken over; closing or cancelling the window leaves it false with the unchanged status.
+type LoginResult struct {
+	SignedIn bool            `json:"signedIn"`
+	Status   DashboardStatus `json:"status"`
+}
+
+// KeyChoice is an API key shown in the key picker, in plain terms: a name, a masked
+// secret, the group it is bound to and whether it looks like it is in daily use.
+type KeyChoice struct {
+	ID             int     `json:"id"`
+	Name           string  `json:"name"`
+	MaskedKey      string  `json:"maskedKey"`
+	GroupID        int     `json:"groupId"`
+	GroupCode      string  `json:"groupCode"`
+	RateMultiplier float64 `json:"rateMultiplier"`
+	// UsageCount is how many of the key's most recent usage records exist (0 = never used,
+	// -1 = could not be read).
+	UsageCount int `json:"usageCount"`
+	// LooksLikeTest is true when the key's name suggests it is meant for testing.
+	LooksLikeTest bool `json:"looksLikeTest"`
+}
+
+// KeySetup is the key picker's content: every key plus a suggested main/test pair.
+type KeySetup struct {
+	Keys []KeyChoice `json:"keys"`
+	// MainKeyID and TestKeyID are pre-selected suggestions (0 = no suggestion).
+	MainKeyID int `json:"mainKeyId"`
+	TestKeyID int `json:"testKeyId"`
+	// Confident is true when both keys were chosen for a clear reason.
+	Confident bool `json:"confident"`
+	// NeedMoreKeys is true when the account has fewer than two keys, so a dedicated
+	// test key cannot be chosen without creating one on the website first.
+	NeedMoreKeys bool   `json:"needMoreKeys"`
+	Message      string `json:"message"`
 }
 
 type ProviderItem struct {
@@ -159,6 +202,8 @@ type HuntSummary struct {
 	SwitchedKey     *KeyInfo      `json:"switchedKey,omitempty"`
 }
 
+// SettingsPayload carries the advanced manual settings. Key IDs are optional (0 keeps the
+// stored value); normal users pick keys by name with SelectKeys instead.
 type SettingsPayload struct {
 	RefreshToken string `json:"refreshToken"`
 	MainKeyID    int    `json:"mainKeyId"`

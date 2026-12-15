@@ -4,8 +4,10 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +28,8 @@ type HunterService struct {
 	mu     sync.Mutex
 	win    *mygo.Window
 	cancel context.CancelFunc
+	// loginCancel stops the sign-in window's wait while one is open.
+	loginCancel context.CancelFunc
 }
 
 func NewHunterService() *HunterService {
@@ -67,19 +71,150 @@ func (s *HunterService) RefreshAuth() (aihub.DashboardStatus, error) {
 	return s.client.GetDashboardStatus(ctx), nil
 }
 
-// SaveSettings updates ~/.config/aihub/auth.json (refresh_token, main_key_id, test_key_id).
+// SaveSettings is the advanced, manual path: it verifies a pasted refresh_token with the server
+// and keeps it only if accepted, so a bad paste never replaces a working login. Key IDs are
+// optional (0 keeps the stored value); ordinary users pick keys by name with SelectKeys.
 func (s *HunterService) SaveSettings(payload aihub.SettingsPayload) (aihub.DashboardStatus, error) {
-	if err := s.client.UpdateSettings(payload); err != nil {
-		return aihub.DashboardStatus{Connected: false, Error: err.Error()}, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if payload.RefreshToken != "" {
-		if _, err := s.client.RefreshLocked(ctx, true); err != nil {
+	if strings.TrimSpace(payload.RefreshToken) != "" {
+		if err := s.client.AdoptRefreshToken(ctx, payload.RefreshToken); err != nil {
+			return aihub.DashboardStatus{Connected: false, Error: err.Error(), NeedLogin: errors.Is(err, aihub.ErrNeedLogin)}, err
+		}
+	}
+	if payload.MainKeyID > 0 || payload.TestKeyID > 0 {
+		if err := s.client.UpdateSettings(aihub.SettingsPayload{MainKeyID: payload.MainKeyID, TestKeyID: payload.TestKeyID}); err != nil {
 			return aihub.DashboardStatus{Connected: false, Error: err.Error()}, err
 		}
 	}
 	return s.client.GetDashboardStatus(ctx), nil
+}
+
+// loginTimeout is how long the sign-in window may stay open.
+const loginTimeout = 10 * time.Minute
+
+// LoginWithBrowser opens the AIHub website's own sign-in page in a window and waits for the
+// user to sign in the way they always do (password, Linux.do, two-factor...). It then takes the
+// resulting login over, so nobody has to find a token by hand and this app never sees a password.
+// Closing the window or CancelLogin ends the wait without an error; SignedIn is then false.
+func (s *HunterService) LoginWithBrowser() (aihub.LoginResult, error) {
+	s.mu.Lock()
+	if s.loginCancel != nil {
+		s.mu.Unlock()
+		return aihub.LoginResult{}, errors.New("登录窗口已经打开，请在那个窗口里完成登录")
+	}
+	parent := s.win
+	ctx, cancel := context.WithTimeout(context.Background(), loginTimeout)
+	s.loginCancel = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.loginCancel = nil
+		s.mu.Unlock()
+		cancel()
+	}()
+
+	result := func(signedIn bool) aihub.LoginResult {
+		sctx, scancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer scancel()
+		return aihub.LoginResult{SignedIn: signedIn, Status: s.client.GetDashboardStatus(sctx)}
+	}
+
+	// An in-memory session: nothing of the sign-in stays inside this app afterwards. The page is
+	// a remote origin, so it cannot call this app's bound methods.
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title:     "登录 AIHub",
+		Width:     520,
+		Height:    760,
+		MinWidth:  420,
+		MinHeight: 520,
+		Parent:    parent,
+		URL:       s.client.SiteURL() + "/login",
+		Page:      mygo.PageOptions{Session: mygo.NewEphemeralSession()},
+	})
+	defer win.Destroy()
+	closed := make(chan struct{})
+	var closeOnce sync.Once
+	win.OnClosed(func() { closeOnce.Do(func() { close(closed) }) })
+
+	script := aihub.TokenProbeScript(s.client.SiteOrigins())
+	tick := time.NewTicker(1200 * time.Millisecond)
+	defer tick.Stop()
+	signedInWithoutToken := 0
+	for {
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return result(false), errors.New("等待登录超时，请重新点击「登录 AIHub」")
+			}
+			return result(false), nil
+		case <-closed:
+			return result(false), nil
+		case <-tick.C:
+		}
+
+		v, err := win.Page().EvalContext(ctx, script)
+		if err != nil {
+			continue // the page was navigating
+		}
+		probe := aihub.ParseTokenProbe(v)
+		switch {
+		case !probe.OnSite:
+			signedInWithoutToken = 0
+		case probe.Refresh != "":
+			actx, acancel := context.WithTimeout(context.Background(), 30*time.Second)
+			err := s.client.AdoptRefreshToken(actx, probe.Refresh)
+			acancel()
+			if err != nil {
+				return aihub.LoginResult{Status: aihub.DashboardStatus{Error: err.Error()}}, err
+			}
+			win.Close()
+			if parent != nil {
+				parent.Focus()
+			}
+			return result(true), nil
+		case probe.SignedIn:
+			// Signed in but the page keeps no token we can read; say so rather than wait forever.
+			if signedInWithoutToken++; signedInWithoutToken >= 6 {
+				return result(false), errors.New("已经登录，但没能自动取得登录信息。请在「连接设置 → 高级」里手动粘贴 refresh_token")
+			}
+		}
+	}
+}
+
+// CancelLogin ends a pending LoginWithBrowser wait and closes its window.
+func (s *HunterService) CancelLogin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loginCancel != nil {
+		s.loginCancel()
+		return true
+	}
+	return false
+}
+
+// DetectKeys lists the account's API keys by name and suggests which one is for daily use and
+// which one is for testing, so nobody has to know a key ID. Nothing is saved until SelectKeys.
+func (s *HunterService) DetectKeys() (aihub.KeySetup, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return s.client.DetectKeys(ctx)
+}
+
+// SelectKeys saves the chosen daily-use (main) and test keys after validating them.
+func (s *HunterService) SelectKeys(mainKeyID, testKeyID int) (aihub.DashboardStatus, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.client.SelectKeys(ctx, mainKeyID, testKeyID); err != nil {
+		return aihub.DashboardStatus{}, err
+	}
+	return s.client.GetDashboardStatus(ctx), nil
+}
+
+// OpenSite opens the AIHub website in the default browser, for things only the website can do
+// (such as creating another API key).
+func (s *HunterService) OpenSite() error {
+	return mygo.Shell.OpenExternal(s.client.SiteURL())
 }
 
 // FetchHall previews live filtered OpenAI GPT-6.3-Astra candidates without running probes.
@@ -259,7 +394,7 @@ func (s *HunterService) RunHunt(opts aihub.HuntOptions) (aihub.HuntSummary, erro
 				SR1h:           cand.SR1h,
 				PSR6:           cand.PSR6,
 				HasPSR6:        cand.HasPSR6,
-				PositionTag:    "❌ 探测异常",
+				PositionTag:    "探测异常",
 				PositionTier:   "fail",
 				PositionReason: pErr.Error(),
 				BestFor:        "稍后重试",
@@ -335,7 +470,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:           "AIHub 宝藏猎手 · GPT-6.3-Astra",
+			Title:           "AIHub Hunter · GPT-6.3-Astra",
 			Width:           1120,
 			Height:          760,
 			MinWidth:        820,
