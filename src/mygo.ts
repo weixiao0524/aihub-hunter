@@ -17,6 +17,8 @@ export interface DashboardStatus {
   testKeyId: number;
   usage: UsageSummary;
   hallProbeBlank: boolean;
+  needLogin: boolean;
+  needKeys: boolean;
 }
 
 export interface HallListResponse {
@@ -61,6 +63,17 @@ export interface HuntSummary {
   switchedKey?: KeyInfo;
 }
 
+export interface KeyChoice {
+  id: number;
+  name: string;
+  maskedKey: string;
+  groupId: number;
+  groupCode: string;
+  rateMultiplier: number;
+  usageCount: number;
+  looksLikeTest: boolean;
+}
+
 export interface KeyInfo {
   id: number;
   name: string;
@@ -71,6 +84,20 @@ export interface KeyInfo {
   failoverEnabled: boolean;
   failoverGroupIds: number[];
   role: string;
+}
+
+export interface KeySetup {
+  keys: KeyChoice[];
+  mainKeyId: number;
+  testKeyId: number;
+  confident: boolean;
+  needMoreKeys: boolean;
+  message: string;
+}
+
+export interface LoginResult {
+  signedIn: boolean;
+  status: DashboardStatus;
 }
 
 export interface ProbeCallDetail {
@@ -166,6 +193,13 @@ export interface UsageSummary {
 export const HunterService = {
   /** CancelHunt cancels an in-progress hunt/probe run. */
   cancelHunt: bind<[], boolean>("HunterService.CancelHunt", () => []),
+  /** CancelLogin ends a pending LoginWithBrowser wait and closes its window. */
+  cancelLogin: bind<[], boolean>("HunterService.CancelLogin", () => []),
+  /**
+   * DetectKeys lists the account's API keys by name and suggests which one is for daily use and
+   * which one is for testing, so nobody has to know a key ID. Nothing is saved until SelectKeys.
+   */
+  detectKeys: bind<[], KeySetup>("HunterService.DetectKeys", () => []),
   /** FetchHall previews live filtered OpenAI GPT-6.3-Astra candidates without running probes. */
   fetchHall: bind<[string, number, boolean], HallListResponse>("HunterService.FetchHall", (mode: string, maxRate: number, includeBad: boolean) => [mode, maxRate, includeBad]),
   /** GetStatus returns current account auth status, balance, main/test key bindings, and recent usage. */
@@ -174,6 +208,18 @@ export const HunterService = {
   getUsage: bind<[number], UsageSummary>("HunterService.GetUsage", (limit: number) => [limit]),
   /** ListKeys lists active API keys (with secrets masked). */
   listKeys: bind<[], KeyInfo[]>("HunterService.ListKeys", () => []),
+  /**
+   * LoginWithBrowser opens the AIHub website's own sign-in page in a window and waits for the
+   * user to sign in the way they always do (password, Linux.do, two-factor...). It then takes the
+   * resulting login over, so nobody has to find a token by hand and this app never sees a password.
+   * Closing the window or CancelLogin ends the wait without an error; SignedIn is then false.
+   */
+  loginWithBrowser: bind<[], LoginResult>("HunterService.LoginWithBrowser", () => []),
+  /**
+   * OpenSite opens the AIHub website in the default browser, for things only the website can do
+   * (such as creating another API key).
+   */
+  openSite: bind<[], void>("HunterService.OpenSite", () => []),
   /** ProbeOne runs the full 2-stage dual probe on a single group ID and returns its positioning analysis. */
   probeOne: bind<[number, string], ProbeResult>("HunterService.ProbeOne", (gid: number, mode: string) => [gid, mode]),
   /** RefreshAuth forces a refresh_token rotation and returns updated status. */
@@ -183,8 +229,14 @@ export const HunterService = {
    * assigns recommendation positioning to every channel, and optionally auto-switches the main key.
    */
   runHunt: bind<[HuntOptions], HuntSummary>("HunterService.RunHunt", (opts: HuntOptions) => [opts]),
-  /** SaveSettings updates ~/.config/aihub/auth.json (refresh_token, main_key_id, test_key_id). */
+  /**
+   * SaveSettings is the advanced, manual path: it verifies a pasted refresh_token with the server
+   * and keeps it only if accepted, so a bad paste never replaces a working login. Key IDs are
+   * optional (0 keeps the stored value); ordinary users pick keys by name with SelectKeys.
+   */
   saveSettings: bind<[SettingsPayload], DashboardStatus>("HunterService.SaveSettings", (payload: SettingsPayload) => [payload]),
+  /** SelectKeys saves the chosen daily-use (main) and test keys after validating them. */
+  selectKeys: bind<[number, number], DashboardStatus>("HunterService.SelectKeys", (mainKeyID: number, testKeyID: number) => [mainKeyID, testKeyID]),
   /** SwitchMainKey switches the main key (lkm) to the specified group ID. */
   switchMainKey: bind<[number], KeyInfo | null>("HunterService.SwitchMainKey", (groupID: number) => [groupID]),
 } as const;
