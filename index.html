@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AIHub 宝藏猎手 · GPT-6.3-Astra</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-logo">⚡</div>
+          <div>
+            <h1>AIHub 宝藏猎手</h1>
+            <p class="subtitle">GPT-6.3-Astra 零浏览器双探针 · 智能推荐定位 · 自动切换</p>
+          </div>
+        </div>
+        <div class="status-pills">
+          <div class="pill" id="pill-main" title="当前主 Key 绑定分组">
+            <span class="dot" id="conn-dot"></span>
+            <span id="main-binding">连接中...</span>
+          </div>
+          <div class="pill mono" id="pill-cache" title="主 Key 最近 30 次请求加权缓存率与首字 P50">
+            缓存 <strong id="cache-val">--</strong> · P50 <strong id="ttft-val">--</strong>
+          </div>
+          <div class="pill mono" id="pill-balance" title="账户余额">
+            余额 <strong id="balance-val">--</strong>
+          </div>
+          <button class="icon-btn" id="btn-refresh-status" title="刷新状态与用量">↻</button>
+          <button class="icon-btn" id="btn-settings" title="认证与密钥设置">⚙</button>
+        </div>
+      </header>
+
+      <!-- Controls Panel -->
+      <section class="controls-card">
+        <div class="controls-row">
+          <div class="segmented" id="mode-group">
+            <button class="seg-btn active" data-mode="bargain">💎 宝藏捡漏</button>
+            <button class="seg-btn" data-mode="stable">🛡️ 客户稳健</button>
+            <button class="seg-btn" data-mode="clean">⚡ 零注入优先</button>
+          </div>
+
+          <div class="param-group">
+            <label class="param">
+              <span>最高倍率</span>
+              <input id="input-max-rate" type="number" step="0.01" min="0.04" max="2" value="0.145" />
+            </label>
+            <label class="param">
+              <span>探测前 N 个</span>
+              <select id="select-topn">
+                <option value="4">Top 4</option>
+                <option value="6" selected>Top 6</option>
+                <option value="8">Top 8</option>
+                <option value="10">Top 10</option>
+              </select>
+            </label>
+            <label class="check-param" title="勾选后也会复测历史上翻车过的分组">
+              <input id="chk-include-bad" type="checkbox" />
+              <span>含历史排雷</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <div class="primary-actions">
+            <button class="btn btn-primary" id="btn-auto-hunt">⚡ 自动寻宝并切换最优</button>
+            <button class="btn btn-secondary" id="btn-scan-only">🔍 仅扫描分析定位</button>
+            <button class="btn btn-ghost" id="btn-preview-hall">📋 刷新大厅预览</button>
+            <button class="btn btn-danger hidden" id="btn-cancel">⏹ 停止</button>
+          </div>
+          <div class="quick-probe">
+            <input id="input-single-gid" type="number" placeholder="指定 GID (如 982)" />
+            <button class="btn btn-ghost" id="btn-probe-one">单测</button>
+          </div>
+        </div>
+
+        <!-- Progress Strip -->
+        <div class="progress-wrap hidden" id="progress-wrap">
+          <div class="progress-meta">
+            <span id="progress-text">准备中...</span>
+            <span class="mono" id="progress-count">0/0</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Hero Recommendation Banner -->
+      <section class="hero-card hidden" id="hero-card">
+        <div class="hero-left">
+          <div class="hero-badges">
+            <span class="badge badge-winner" id="hero-tag">--</span>
+            <span class="badge badge-bestfor" id="hero-bestfor">--</span>
+            <span class="badge badge-switched hidden" id="hero-switched">✅ 已自动切换为主 Key</span>
+          </div>
+          <h2 id="hero-title">--</h2>
+          <p class="hero-reason" id="hero-reason">--</p>
+          <div class="hero-metrics mono" id="hero-metrics"></div>
+        </div>
+        <div class="hero-right">
+          <div class="score-ring">
+            <span class="score-num mono" id="hero-score">--</span>
+            <span class="score-label">综合分</span>
+          </div>
+          <button class="btn btn-primary" id="btn-switch-winner">切换到此分组</button>
+        </div>
+      </section>
+
+      <!-- Tabs & Data Table -->
+      <section class="table-card">
+        <div class="table-header">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="results">
+              📊 双探针分析与推荐定位 <span class="count-chip" id="count-results">0</span>
+            </button>
+            <button class="tab-btn" data-tab="hall">
+              📋 大厅候选预览 <span class="count-chip" id="count-hall">0</span>
+            </button>
+          </div>
+          <div class="table-hint" id="table-hint">点击任意行可查看底层探针明细</div>
+        </div>
+
+        <!-- Results View -->
+        <div class="table-scroll" id="view-results">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>推荐定位与分析</th>
+                <th>渠道 (GID)</th>
+                <th>倍率</th>
+                <th>双探针结果</th>
+                <th>注入类型</th>
+                <th>实测均耗</th>
+                <th>缓存 / SR1h</th>
+                <th>评分</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-results">
+              <tr class="empty-row">
+                <td colspan="9">
+                  点击上方 <strong>⚡ 自动寻宝并切换最优</strong> 或 <strong>🔍 仅扫描分析定位</strong> 开始实时双探针分析
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Hall Preview View -->
+        <div class="table-scroll hidden" id="view-hall">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>标记</th>
+                <th>渠道 (GID)</th>
+                <th>倍率</th>
+                <th>SR1h / PSR6</th>
+                <th>TTFT / TPS</th>
+                <th>缓存率</th>
+                <th>口碑(票数)</th>
+                <th>简介</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-hall">
+              <tr class="empty-row">
+                <td colspan="9">正在加载实时大厅候选...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Settings Modal -->
+    <div class="modal-backdrop hidden" id="modal-settings">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>认证与密钥设置</h3>
+          <button class="icon-btn" id="btn-close-settings">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-desc">
+            凭证与 <code>aihub-ctl</code> 共享 <code>~/.config/aihub/auth.json</code>（600 权限），支持自动续签，全程无需浏览器。
+          </p>
+          <div class="info-line mono" id="settings-jwt-info">JWT 有效期：--</div>
+          <label class="field">
+            <span>更新 refresh_token（留空保持不变）</span>
+            <input id="set-refresh-token" type="password" placeholder="粘贴新的 refresh_token..." />
+          </label>
+          <div class="field-row">
+            <label class="field">
+              <span>主 Key ID（日常切换目标）</span>
+              <input id="set-main-key-id" type="number" value="97787" />
+            </label>
+            <label class="field">
+              <span>测试 Key ID（仅用于探针）</span>
+              <input id="set-test-key-id" type="number" value="261522" />
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" id="btn-force-refresh">立即刷新 JWT</button>
+          <div class="spacer"></div>
+          <button class="btn btn-ghost" id="btn-cancel-settings">取消</button>
+          <button class="btn btn-primary" id="btn-save-settings">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
